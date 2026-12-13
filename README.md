@@ -1,0 +1,38 @@
+# @cuongtran001/mcp-facebook
+
+An MCP server for [facebook.com](https://www.facebook.com/), built with [mcp-anything](https://github.com/cuongtranba/mcp-anything). It works through **your own logged-in browser session**, driven by [agent-browser](https://github.com/vercel-labs/agent-browser).
+
+> ⚠️ Automating a website with your own account may break its terms of service and can get your account restricted. This is a personal, local tool: it acts as you at human speed and stops at the first security challenge. Your cookies never leave your machine.
+
+## Requirements
+
+- [Bun](https://bun.sh) ≥ 1.4
+- [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
+
+## Install
+
+```sh
+bunx @cuongtran001/mcp-facebook install --client claude-code   # or claude-desktop, cursor, print
+bunx @cuongtran001/mcp-facebook login                          # log in once; --from dia|chrome reuses a browser you are signed in to
+bunx @cuongtran001/mcp-facebook eval                           # prove the tools work on your account
+```
+
+## Tools
+
+| Tool | Effect | What it does |
+| --- | --- | --- |
+| `facebook_list_my_posts` | read | The most recent posts on your profile timeline, with ids and text. |
+| `facebook_create_post` | write | A text post on your profile with the audience **Only me**. It refuses to post if Facebook does not show that audience. |
+| `facebook_delete_post` | destructive | Move one of your recent profile posts to Facebook's trash. |
+
+Login required (`login --from dia|chrome` reuses a browser you are signed in to). Facebook is the strictest of these sites: limits are 6 s between calls, 60 calls and 5 writes an hour, and any checkpoint stops every call until you clear it in a browser window.
+
+This package replaces the Facebook manifest bundled in mcp-anything 0.1.0. Your saved Facebook login (`~/.mcp-anything`) carries over.
+
+## Development
+
+This repository is a site package: `manifest.json` describes the site and mcp-anything does the rest. See [AGENTS.md](AGENTS.md).
+
+## License
+
+Apache-2.0

@@ -1,0 +1,40 @@
+{
+  "name": "@cuongtran001/mcp-facebook",
+  "version": "0.1.0",
+  "description": "MCP server for facebook.com, built with mcp-anything. It works through your own logged-in browser session.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cuongtranba/mcp-facebook.git"
+  },
+  "homepage": "https://github.com/cuongtranba/mcp-facebook#readme",
+  "bugs": {
+    "url": "https://github.com/cuongtranba/mcp-facebook/issues"
+  },
+  "type": "module",
+  "bin": {
+    "mcp-facebook": "bin/serve.ts"
+  },
+  "files": [
+    "bin",
+    "manifest.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-anything",
+    "facebook"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "check": "bun test",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@cuongtran001/mcp-anything": "^0.2.0"
+  }
+}
