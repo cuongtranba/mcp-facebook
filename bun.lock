@@ -5,12 +5,12 @@
     "": {
       "name": "@cuongtran001/mcp-facebook",
       "dependencies": {
-        "@cuongtran001/mcp-anything": "^0.3.1",
+        "@cuongtran001/mcp-anything": "^0.4.0",
       },
     },
   },
   "packages": {
-    "@cuongtran001/mcp-anything": ["@cuongtran001/mcp-anything@0.3.1", "", { "dependencies": { "@modelcontextprotocol/server": "^2.5.0", "ajv": "^8.20.0", "zod": "^4.6.7" }, "bin": { "mcp-anything": "src/cli.ts" } }, "sha512-S6b1Aei7erFIfSkpa821j0Rc+VEZRxFJ72qOJ3YZzlShPIbbeojI9Sr5YJtSe5E2zk8POSq3W34oeDXjMiIVxw=="],
+    "@cuongtran001/mcp-anything": ["@cuongtran001/mcp-anything@0.4.0", "", { "dependencies": { "@modelcontextprotocol/server": "^2.5.0", "ajv": "^8.20.0", "zod": "^4.6.7" }, "bin": { "mcp-anything": "src/cli.ts" } }, "sha512-bvIiRJ6/66rKGm069gwRNI1ecMZZUcROAbx3ubzFxCVwT77hT7wij5jsQi/TaLkIq0rIUv18gqCpoCI6/dZPFw=="],
 
     "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.5.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A=="],
 
