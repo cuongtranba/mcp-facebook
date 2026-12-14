@@ -39,7 +39,7 @@ The first time a client connects, your browser shows a consent page: type the ap
 | --- | --- | --- |
 | `facebook_list_my_posts` | read | The most recent posts on your profile timeline, with ids and text. |
 | `facebook_create_post` | write | A text post on your profile with the audience **Only me**. It refuses to post if Facebook does not show that audience. |
-| `facebook_delete_post` | destructive | Move one of your recent profile posts to Facebook's trash. |
+| `facebook_delete_post` | destructive | Move one of your profile posts to Facebook's trash. |
 
 Login required (`login --from dia|chrome` reuses a browser you are signed in to). Facebook is the strictest of these sites: limits are 6 s between calls, 60 calls and 5 writes an hour, and any checkpoint stops every call until you clear it in a browser window.
 
