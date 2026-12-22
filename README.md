@@ -1,13 +1,14 @@
 # @cuongtran001/mcp-facebook
 
-An MCP server for [facebook.com](https://www.facebook.com/), built with [mcp-anything](https://github.com/cuongtranba/mcp-anything). It works through **your own logged-in browser session**, driven by [agent-browser](https://github.com/vercel-labs/agent-browser).
+An MCP server for [facebook.com](https://www.facebook.com/), built with [mcp-anything](https://github.com/cuongtranba/mcp-anything). It works through **your own logged-in browser session**, in your installed Chrome.
 
 > ⚠️ Automating a website with your own account may break its terms of service and can get your account restricted. This is a personal, local tool: it acts as you at human speed and stops at the first security challenge. Your cookies never leave your machine.
 
 ## Requirements
 
-- [Bun](https://bun.sh) ≥ 1.4
-- [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser && agent-browser install`)
+- [Bun](https://bun.sh) ≥ 1.5
+- Google Chrome, or another Chromium-based browser (tools use it on a separate empty profile, never your own)
+- Only to change the tools: [agent-browser](https://github.com/vercel-labs/agent-browser) ≥ 0.37 (`npm i -g agent-browser`)
 
 ## Install
 
@@ -17,7 +18,7 @@ Until this package is on npm, run it from GitHub with bun:
 claude mcp add mcp-facebook -- bunx github:cuongtranba/mcp-facebook serve   # Claude Code; other clients: command "bunx", args ["github:cuongtranba/mcp-facebook", "serve"]
 bunx github:cuongtranba/mcp-facebook login                                 # log in once; --from dia|chrome reuses a browser you are signed in to
 bunx github:cuongtranba/mcp-facebook eval                                  # prove the tools work on your account (--writes also posts and cleans up)
-bunx github:cuongtranba/mcp-facebook doctor                                # check agent-browser, Chrome, the keychain and saved state
+bunx github:cuongtranba/mcp-facebook doctor                                # check Chrome, the keychain and saved state
 ```
 
 Once it is published as `@cuongtran001/mcp-facebook`, `bunx @cuongtran001/mcp-facebook install --client claude-code` (or `claude-desktop`, `cursor`, `print`) adds it for you.
@@ -32,6 +33,17 @@ claude mcp add --transport http mcp-facebook http://127.0.0.1:7342/mcp
 ```
 
 The first time a client connects, your browser shows a consent page: press **Allow**. If you are not logged in to Facebook yet, a browser window opens at its login page; log in there, and you go back to the client. A client that asked only for `read` is asked again for `write` the first time it posts or deletes. `bunx github:cuongtranba/mcp-facebook clients` lists approved clients; `clients revoke all` ends their access. The server listens on 127.0.0.1 only and refuses web pages from other origins.
+
+### As one executable
+
+From a checkout, build a single file that runs without Bun and starts faster:
+
+```sh
+bun install && bun run compile
+./dist/mcp-facebook install --client claude-code   # or claude-desktop, cursor, print
+```
+
+It runs only on the kind of machine you built it on. On macOS, choose **Always Allow** when the keychain asks about it.
 
 ## Tools
 
