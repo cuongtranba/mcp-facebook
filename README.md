@@ -31,7 +31,7 @@ bunx github:cuongtranba/mcp-facebook serve --http --port 7342
 claude mcp add --transport http mcp-facebook http://127.0.0.1:7342/mcp
 ```
 
-The first time a client connects, your browser shows a consent page: type the approval code the server printed, and approve. A client that asked only for `read` is asked again for `write` the first time it posts or deletes. `bunx github:cuongtranba/mcp-facebook clients` lists approved clients; `clients revoke all` ends their access. The server listens on 127.0.0.1 only and refuses web pages from other origins.
+The first time a client connects, your browser shows a consent page: press **Allow**. If you are not logged in to Facebook yet, a browser window opens at its login page; log in there, and you go back to the client. A client that asked only for `read` is asked again for `write` the first time it posts or deletes. `bunx github:cuongtranba/mcp-facebook clients` lists approved clients; `clients revoke all` ends their access. The server listens on 127.0.0.1 only and refuses web pages from other origins.
 
 ## Tools
 
