@@ -3,7 +3,7 @@
   "site": {
     "id": "facebook",
     "name": "Facebook",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "origins": [
       "https://www.facebook.com"
     ],
@@ -39,6 +39,773 @@
     "maxWritesPerHour": 5
   },
   "tools": [
+    {
+      "name": "search_groups",
+      "description": "Search Facebook groups by name or topic. Returns each group's id, name, address and what its card says (public or private, members, posts per day). Use the id with search_group_posts and list_group_posts.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to search for, in the language people post in",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "How many groups to read; more take longer (about half a second each)"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "groupId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string"
+                },
+                "about": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "groupId",
+                "name",
+                "url",
+                "about"
+              ]
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether Facebook has more results than these"
+          }
+        },
+        "required": [
+          "items",
+          "hasMore"
+        ]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.facebook.com/search/groups/?q={{query}}"
+            },
+            {
+              "extract": {
+                "js": "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst until = async (f, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = f()) && Date.now() < end) await sleep(250); return v; };\nconst norm = (s) => (s || \"\").replace(/\\s+/g, \" \").trim();\nconst lines = (s) => (s || \"\").split(\"\\n\").map(norm).filter(Boolean).join(\"\\n\");\nconst path = (a) => { try { return new URL(a.getAttribute(\"href\") || \"\", location.href).pathname; } catch { return \"\"; } };\nconst limit = params.limit ?? 10;\nconst end = Date.now() + 40000, items = [], seen = new Set();\nconst feed = await until(() => document.querySelector(\"[role='feed'] [role='article'] a[href*='/groups/']\")?.closest(\"[role='feed']\"));\nif (!feed) { if (!document.querySelector(\"[role='main']\")) throw new Error(\"no search results page\"); return { items, hasMore: false }; }\nconst read = () => { for (const card of feed.querySelectorAll(\"[role='article']\")) {\n  const link = [...card.querySelectorAll(\"a[href]\")].find((a) => /^\\/groups\\/[^/]+\\/?$/.test(path(a)) && norm(a.innerText));\n  if (!link) continue;\n  const groupId = path(link).split(\"/\")[2];\n  if (seen.has(groupId)) continue;\n  seen.add(groupId);\n  const name = norm(link.innerText);\n  const buttons = [...card.querySelectorAll(\"[role='button']\")].map((b) => norm(b.innerText));\n  // What is left of the card: privacy, members, posts per day, description, friends who are members.\n  const about = lines(card.innerText).split(\"\\n\").filter((l) => l !== name && !buttons.includes(l)).join(\"\\n\");\n  items.push({ groupId, name, url: \"https://www.facebook.com/groups/\" + groupId + \"/\", about });\n} };\nread();\nwhile (items.length < limit && Date.now() < end) {\n  const n = items.length;\n  window.scrollTo(0, document.documentElement.scrollHeight);\n  if (!(await until(() => { read(); return items.length > n; }, 6000))) return { items, hasMore: false };\n}\nreturn { items: items.slice(0, limit), hasMore: true };"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "finds groups past the first screen",
+          "input": {
+            "query": "typescript",
+            "limit": 12
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 12,
+              "maxItems": 12
+            },
+            {
+              "path": "items[].groupId",
+              "nonEmpty": true
+            },
+            {
+              "path": "items[].name",
+              "nonEmpty": true
+            },
+            {
+              "path": "items[].about",
+              "nonEmpty": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "search_posts",
+      "description": "Search posts across all of Facebook that the user can see: public posts, pages and groups. Returns full text, author, date, group, address and counts, without ads. For a deep search, raise limit, repeat with other wordings or one year at a time, and open promising posts with read_post for their comments.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words to search for, in the language people post in",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "How many posts to read; more take longer (about half a second each)"
+          },
+          "newestFirst": {
+            "type": "boolean",
+            "default": false,
+            "description": "Recent posts instead of the most relevant (roughly, not strictly, newest first)"
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 2004,
+            "maximum": 2100,
+            "description": "Only posts from this year. To go deeper than limit allows, search one year at a time"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "postId": {
+                  "type": "string",
+                  "description": "Pass it to read_post",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string",
+                  "description": "Empty when Facebook does not name one"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "As Facebook shows it, in the account's language (\"2 days ago\", \"November 17\")"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "groupId": {
+                  "type": "string",
+                  "description": "Empty when the post is not in a group"
+                },
+                "groupName": {
+                  "type": "string"
+                },
+                "reactions": {
+                  "type": "string",
+                  "description": "As shown, e.g. \"42\" or \"1.2K\""
+                },
+                "comments": {
+                  "type": "string"
+                },
+                "shares": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "postId",
+                "url",
+                "author",
+                "date",
+                "text",
+                "groupId",
+                "groupName",
+                "reactions",
+                "comments",
+                "shares"
+              ]
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether Facebook has more results than these"
+          }
+        },
+        "required": [
+          "items",
+          "hasMore"
+        ]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.facebook.com/search/posts/?q={{query}}"
+            },
+            {
+              "extract": {
+                "js": "// Facebook's own filters only change the address, so go there directly.\nconst filters = {}, set = (key, name, args) => { filters[key + \":0\"] = JSON.stringify({ name, args }); };\nif (params.newestFirst) set(\"recent_posts\", \"recent_posts\", \"\");\nconst y = params.year;\nif (y) set(\"rp_creation_time\", \"creation_time\", JSON.stringify({ start_year: y + \"\", start_month: y + \"-1\", end_year: y + \"\", end_month: y + \"-12\", start_day: y + \"-1-1\", end_day: y + \"-12-31\" }));\nif (Object.keys(filters).length) { const u = new URL(location.href); u.searchParams.set(\"filters\", btoa(JSON.stringify(filters))); setTimeout(() => location.assign(u), 0); }\nreturn {};"
+              }
+            },
+            {
+              "wait": {
+                "ms": 1500
+              }
+            },
+            {
+              "wait": {
+                "load": "load"
+              }
+            },
+            {
+              "extract": {
+                "js": "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst until = async (f, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = f()) && Date.now() < end) await sleep(250); return v; };\nconst norm = (s) => (s || \"\").replace(/\\s+/g, \" \").trim();\nconst lines = (s) => (s || \"\").split(\"\\n\").map(norm).filter(Boolean).join(\"\\n\");\nconst path = (a) => { try { return new URL(a.getAttribute(\"href\") || \"\", location.href).pathname; } catch { return \"\"; } };\nconst role = (box, name) => box.querySelector(\"[data-ad-rendering-role='\" + name + \"']\");\n// The timestamp is the one link whose label comes from another element (aria-labelledby).\nconst stamp = (box) => { for (const a of box.querySelectorAll(\"a[href]\")) { if (a.closest(\"[role='article'][aria-label]\")) continue; const l = a.matches(\"[aria-labelledby]\") ? a : a.querySelector(\"[aria-labelledby]\"); const t = l && document.getElementById(l.getAttribute(\"aria-labelledby\")); if (t) return { a, label: norm(t.textContent) }; } return null; };\nconst idIn = (href) => { const m = (href || \"\").match(/\\/(?:posts|permalink|videos|reel)\\/(?:[^/?]+\\/)?(pfbid[0-9A-Za-z]+|\\d+)|[?&](?:story_fbid|multi_permalinks|fbid|v)=(pfbid[0-9A-Za-z]+|\\d+)/); return m ? m[1] || m[2] : \"\"; };\nconst count = (box, name) => norm(role(box, name)?.closest(\"[role='button']\")?.innerText) || \"0\";\n// Read one post. Ads have no timestamp or permalink, so they give null.\nconst readPost = async (box, here = \"\") => {\n  if (!role(box, \"profile_name\")) return null;\n  const s = stamp(box);\n  if (!s) return null;\n  // Facebook puts the permalink in the timestamp link only when the link gets the focus; the page itself\n  // may not have it, so send the event.\n  s.a.dispatchEvent(new FocusEvent(\"focusin\", { bubbles: true }));\n  const linked = await until(() => idIn(s.a.getAttribute(\"href\")), 1500);\n  const postId = linked || idIn(here);\n  if (!postId) return null;\n  const msg = role(box, \"story_message\");\n  const more = msg && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => !b.closest(\"a\") && !b.querySelector(\"a\") && norm(b.innerText).length > 0 && norm(b.innerText).length < 25).pop();\n  // \"See more\" only unfolds the text; it sends nothing to other people.\n  if (more) { more.click(); await until(() => !more.isConnected, 1500); }\n  let text = lines(msg?.innerText);\n  // An unfolded post ends with its own \"See less\" button.\n  const less = more && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => norm(b.innerText)).pop();\n  if (less && text.endsWith(norm(less.innerText))) text = text.slice(0, -norm(less.innerText).length).trim();\n  if (!text) text = lines([...box.querySelectorAll(\"div[dir='auto']\")].find((x) => !x.closest(\"a, [role='button'], [role='article'][aria-label], h2, h3, h4\") && norm(x.innerText))?.innerText);\n  const named = [...box.querySelectorAll(\"a[href]\")].filter((a) => !a.closest(\"[role='article'][aria-label]\") && norm(a.innerText));\n  const group = named.find((a) => !/^[?#]/.test(a.getAttribute(\"href\")) && /^\\/groups\\/[^/]+\\/?$/.test(path(a)));\n  const member = named.find((a) => /^\\/groups\\/[^/]+\\/user\\//.test(path(a)));\n  const heading = norm(role(box, \"profile_name\").innerText).split(\" · \")[0];\n  const url = new URL(linked ? s.a.getAttribute(\"href\") : here, location.href);\n  for (const k of [...url.searchParams.keys()]) if (/^__/.test(k)) url.searchParams.delete(k);\n  // The global search links a group post as the group's address with the post's id.\n  if (url.searchParams.has(\"multi_permalinks\")) { url.pathname = url.pathname.replace(/\\/$/, \"\") + \"/posts/\" + postId + \"/\"; url.search = \"\"; }\n  const inGroup = url.pathname.match(/^\\/groups\\/([^/]+)/);\n  return {\n    postId, url: url.href,\n    author: member ? norm(member.innerText) : group && norm(group.innerText) === heading ? \"\" : heading,\n    date: s.label.split(\", \").slice(0, -1).join(\", \") || s.label,\n    text,\n    groupId: inGroup ? inGroup[1] : \"\", groupName: group ? norm(group.innerText) : \"\",\n    reactions: count(box, \"like_button\"), comments: count(box, \"comment_button\"), shares: count(box, \"share_button\"),\n  };\n};\n// Read the feed from the top. Facebook empties posts that are off screen, so each one is brought into view first,\n// and more load when the end comes near.\nconst readFeed = async (limit, ms) => {\n  const end = Date.now() + ms, items = [], seen = new Set();\n  const feed = await until(() => { const f = document.querySelector(\"[role='feed']\"); return f && role(f, \"profile_name\") ? f : null; });\n  if (!feed) return { items, hasMore: false };\n  let i = 0;\n  while (items.length < limit && Date.now() < end) {\n    const box = feed.children[i];\n    if (!box) {\n      const n = feed.children.length;\n      window.scrollTo(0, document.documentElement.scrollHeight);\n      if (await until(() => feed.children.length > n, 6000)) continue;\n      return { items, hasMore: false };\n    }\n    box.scrollIntoView({ block: \"center\" });\n    await until(() => role(box, \"profile_name\"), 600);\n    const post = await readPost(box);\n    if (post && !seen.has(post.postId)) { seen.add(post.postId); items.push(post); }\n    i++;\n  }\n  return { items, hasMore: true };\n};\nreturn await readFeed(params.limit ?? 10, 45000);"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "finds posts past the first page",
+          "input": {
+            "query": "typescript",
+            "limit": 10
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 10,
+              "maxItems": 10
+            },
+            {
+              "path": "items[].postId",
+              "matches": "^(pfbid[0-9A-Za-z]+|\\d+)$"
+            },
+            {
+              "path": "items[].date",
+              "nonEmpty": true
+            }
+          ]
+        },
+        {
+          "name": "finds the newest posts, in groups too",
+          "input": {
+            "query": "cho thuê căn hộ",
+            "limit": 10,
+            "newestFirst": true
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 10
+            },
+            {
+              "path": "items[].url",
+              "contains": "/groups/"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "search_group_posts",
+      "description": "Search the posts inside one group. Returns full text, author, date, address and counts. In a private group the user has not joined, Facebook answers as if nothing matched. For a deep search, raise limit, repeat with other wordings or one year at a time, and read the comments with read_post.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "description": "Group id from search_groups or a post, or the name in the group's address",
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "query": {
+            "type": "string",
+            "description": "Words to search for, in the language people post in",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "How many posts to read; more take longer (about half a second each)"
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 2004,
+            "maximum": 2100,
+            "description": "Only posts from this year. To go deeper than limit allows, search one year at a time"
+          }
+        },
+        "required": [
+          "groupId",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "postId": {
+                  "type": "string",
+                  "description": "Pass it to read_post",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string",
+                  "description": "Empty when Facebook does not name one"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "As Facebook shows it, in the account's language (\"2 days ago\", \"November 17\")"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "groupId": {
+                  "type": "string",
+                  "description": "Empty when the post is not in a group"
+                },
+                "groupName": {
+                  "type": "string"
+                },
+                "reactions": {
+                  "type": "string",
+                  "description": "As shown, e.g. \"42\" or \"1.2K\""
+                },
+                "comments": {
+                  "type": "string"
+                },
+                "shares": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "postId",
+                "url",
+                "author",
+                "date",
+                "text",
+                "groupId",
+                "groupName",
+                "reactions",
+                "comments",
+                "shares"
+              ]
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether Facebook has more results than these"
+          }
+        },
+        "required": [
+          "items",
+          "hasMore"
+        ]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.facebook.com/groups/{{groupId}}/search/?q={{query}}"
+            },
+            {
+              "extract": {
+                "js": "// Facebook's own filters only change the address, so go there directly.\nconst filters = {}, set = (key, name, args) => { filters[key + \":0\"] = JSON.stringify({ name, args }); };\nconst y = params.year;\nif (y) set(\"rp_creation_time\", \"creation_time\", JSON.stringify({ start_year: y + \"\", start_month: y + \"-1\", end_year: y + \"\", end_month: y + \"-12\", start_day: y + \"-1-1\", end_day: y + \"-12-31\" }));\nif (Object.keys(filters).length) { const u = new URL(location.href); u.searchParams.set(\"filters\", btoa(JSON.stringify(filters))); setTimeout(() => location.assign(u), 0); }\nreturn {};"
+              }
+            },
+            {
+              "wait": {
+                "ms": 1500
+              }
+            },
+            {
+              "wait": {
+                "load": "load"
+              }
+            },
+            {
+              "extract": {
+                "js": "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst until = async (f, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = f()) && Date.now() < end) await sleep(250); return v; };\nconst norm = (s) => (s || \"\").replace(/\\s+/g, \" \").trim();\nconst lines = (s) => (s || \"\").split(\"\\n\").map(norm).filter(Boolean).join(\"\\n\");\nconst path = (a) => { try { return new URL(a.getAttribute(\"href\") || \"\", location.href).pathname; } catch { return \"\"; } };\nconst role = (box, name) => box.querySelector(\"[data-ad-rendering-role='\" + name + \"']\");\n// The timestamp is the one link whose label comes from another element (aria-labelledby).\nconst stamp = (box) => { for (const a of box.querySelectorAll(\"a[href]\")) { if (a.closest(\"[role='article'][aria-label]\")) continue; const l = a.matches(\"[aria-labelledby]\") ? a : a.querySelector(\"[aria-labelledby]\"); const t = l && document.getElementById(l.getAttribute(\"aria-labelledby\")); if (t) return { a, label: norm(t.textContent) }; } return null; };\nconst idIn = (href) => { const m = (href || \"\").match(/\\/(?:posts|permalink|videos|reel)\\/(?:[^/?]+\\/)?(pfbid[0-9A-Za-z]+|\\d+)|[?&](?:story_fbid|multi_permalinks|fbid|v)=(pfbid[0-9A-Za-z]+|\\d+)/); return m ? m[1] || m[2] : \"\"; };\nconst count = (box, name) => norm(role(box, name)?.closest(\"[role='button']\")?.innerText) || \"0\";\n// Read one post. Ads have no timestamp or permalink, so they give null.\nconst readPost = async (box, here = \"\") => {\n  if (!role(box, \"profile_name\")) return null;\n  const s = stamp(box);\n  if (!s) return null;\n  // Facebook puts the permalink in the timestamp link only when the link gets the focus; the page itself\n  // may not have it, so send the event.\n  s.a.dispatchEvent(new FocusEvent(\"focusin\", { bubbles: true }));\n  const linked = await until(() => idIn(s.a.getAttribute(\"href\")), 1500);\n  const postId = linked || idIn(here);\n  if (!postId) return null;\n  const msg = role(box, \"story_message\");\n  const more = msg && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => !b.closest(\"a\") && !b.querySelector(\"a\") && norm(b.innerText).length > 0 && norm(b.innerText).length < 25).pop();\n  // \"See more\" only unfolds the text; it sends nothing to other people.\n  if (more) { more.click(); await until(() => !more.isConnected, 1500); }\n  let text = lines(msg?.innerText);\n  // An unfolded post ends with its own \"See less\" button.\n  const less = more && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => norm(b.innerText)).pop();\n  if (less && text.endsWith(norm(less.innerText))) text = text.slice(0, -norm(less.innerText).length).trim();\n  if (!text) text = lines([...box.querySelectorAll(\"div[dir='auto']\")].find((x) => !x.closest(\"a, [role='button'], [role='article'][aria-label], h2, h3, h4\") && norm(x.innerText))?.innerText);\n  const named = [...box.querySelectorAll(\"a[href]\")].filter((a) => !a.closest(\"[role='article'][aria-label]\") && norm(a.innerText));\n  const group = named.find((a) => !/^[?#]/.test(a.getAttribute(\"href\")) && /^\\/groups\\/[^/]+\\/?$/.test(path(a)));\n  const member = named.find((a) => /^\\/groups\\/[^/]+\\/user\\//.test(path(a)));\n  const heading = norm(role(box, \"profile_name\").innerText).split(\" · \")[0];\n  const url = new URL(linked ? s.a.getAttribute(\"href\") : here, location.href);\n  for (const k of [...url.searchParams.keys()]) if (/^__/.test(k)) url.searchParams.delete(k);\n  // The global search links a group post as the group's address with the post's id.\n  if (url.searchParams.has(\"multi_permalinks\")) { url.pathname = url.pathname.replace(/\\/$/, \"\") + \"/posts/\" + postId + \"/\"; url.search = \"\"; }\n  const inGroup = url.pathname.match(/^\\/groups\\/([^/]+)/);\n  return {\n    postId, url: url.href,\n    author: member ? norm(member.innerText) : group && norm(group.innerText) === heading ? \"\" : heading,\n    date: s.label.split(\", \").slice(0, -1).join(\", \") || s.label,\n    text,\n    groupId: inGroup ? inGroup[1] : \"\", groupName: group ? norm(group.innerText) : \"\",\n    reactions: count(box, \"like_button\"), comments: count(box, \"comment_button\"), shares: count(box, \"share_button\"),\n  };\n};\n// Read the feed from the top. Facebook empties posts that are off screen, so each one is brought into view first,\n// and more load when the end comes near.\nconst readFeed = async (limit, ms) => {\n  const end = Date.now() + ms, items = [], seen = new Set();\n  const feed = await until(() => { const f = document.querySelector(\"[role='feed']\"); return f && role(f, \"profile_name\") ? f : null; });\n  if (!feed) return { items, hasMore: false };\n  let i = 0;\n  while (items.length < limit && Date.now() < end) {\n    const box = feed.children[i];\n    if (!box) {\n      const n = feed.children.length;\n      window.scrollTo(0, document.documentElement.scrollHeight);\n      if (await until(() => feed.children.length > n, 6000)) continue;\n      return { items, hasMore: false };\n    }\n    box.scrollIntoView({ block: \"center\" });\n    await until(() => role(box, \"profile_name\"), 600);\n    const post = await readPost(box);\n    if (post && !seen.has(post.postId)) { seen.add(post.postId); items.push(post); }\n    i++;\n  }\n  return { items, hasMore: true };\n};\nif (!(await until(() => document.querySelector(\"[role='feed'], input[role='switch']\")))) throw new Error(\"there is no group with this id, or Facebook does not show it to this user\");\nreturn await readFeed(params.limit ?? 10, 45000);"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "finds posts in a public group past the first page, and reads one",
+          "input": {
+            "groupId": "machinelearningcoban",
+            "query": "transformer",
+            "limit": 12
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 12,
+              "maxItems": 12
+            },
+            {
+              "path": "items[].text",
+              "nonEmpty": true
+            },
+            {
+              "path": "items[].groupId",
+              "nonEmpty": true
+            }
+          ],
+          "verify": {
+            "tool": "read_post",
+            "input": {
+              "postId": "{{result.items.0.postId}}",
+              "maxComments": 5
+            },
+            "expect": [
+              {
+                "path": "post.postId",
+                "equals": "{{result.items.0.postId}}"
+              },
+              {
+                "path": "post.text",
+                "nonEmpty": true
+              }
+            ]
+          },
+          "cleanup": {
+            "tool": "read_post",
+            "input": {
+              "postId": "{{result.items.1.postId}}",
+              "maxComments": 5
+            }
+          }
+        },
+        {
+          "name": "keeps to one year",
+          "input": {
+            "groupId": "machinelearningcoban",
+            "query": "transformer",
+            "limit": 5,
+            "year": 2024
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 5
+            },
+            {
+              "path": "items[].date",
+              "matches": "2024"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "list_group_posts",
+      "description": "Read the newest posts of one group, newest first. Returns full text, author, date, address and counts. Private groups work only for members.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "groupId": {
+            "type": "string",
+            "description": "Group id from search_groups or a post, or the name in the group's address",
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "How many posts to read; more take longer (about half a second each)"
+          }
+        },
+        "required": [
+          "groupId"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "postId": {
+                  "type": "string",
+                  "description": "Pass it to read_post",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string",
+                  "description": "Empty when Facebook does not name one"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "As Facebook shows it, in the account's language (\"2 days ago\", \"November 17\")"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "groupId": {
+                  "type": "string",
+                  "description": "Empty when the post is not in a group"
+                },
+                "groupName": {
+                  "type": "string"
+                },
+                "reactions": {
+                  "type": "string",
+                  "description": "As shown, e.g. \"42\" or \"1.2K\""
+                },
+                "comments": {
+                  "type": "string"
+                },
+                "shares": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "postId",
+                "url",
+                "author",
+                "date",
+                "text",
+                "groupId",
+                "groupName",
+                "reactions",
+                "comments",
+                "shares"
+              ]
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether Facebook has more results than these"
+          }
+        },
+        "required": [
+          "items",
+          "hasMore"
+        ]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.facebook.com/groups/{{groupId}}/?sorting_setting=CHRONOLOGICAL"
+            },
+            {
+              "extract": {
+                "js": "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst until = async (f, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = f()) && Date.now() < end) await sleep(250); return v; };\nconst norm = (s) => (s || \"\").replace(/\\s+/g, \" \").trim();\nconst lines = (s) => (s || \"\").split(\"\\n\").map(norm).filter(Boolean).join(\"\\n\");\nconst path = (a) => { try { return new URL(a.getAttribute(\"href\") || \"\", location.href).pathname; } catch { return \"\"; } };\nconst role = (box, name) => box.querySelector(\"[data-ad-rendering-role='\" + name + \"']\");\n// The timestamp is the one link whose label comes from another element (aria-labelledby).\nconst stamp = (box) => { for (const a of box.querySelectorAll(\"a[href]\")) { if (a.closest(\"[role='article'][aria-label]\")) continue; const l = a.matches(\"[aria-labelledby]\") ? a : a.querySelector(\"[aria-labelledby]\"); const t = l && document.getElementById(l.getAttribute(\"aria-labelledby\")); if (t) return { a, label: norm(t.textContent) }; } return null; };\nconst idIn = (href) => { const m = (href || \"\").match(/\\/(?:posts|permalink|videos|reel)\\/(?:[^/?]+\\/)?(pfbid[0-9A-Za-z]+|\\d+)|[?&](?:story_fbid|multi_permalinks|fbid|v)=(pfbid[0-9A-Za-z]+|\\d+)/); return m ? m[1] || m[2] : \"\"; };\nconst count = (box, name) => norm(role(box, name)?.closest(\"[role='button']\")?.innerText) || \"0\";\n// Read one post. Ads have no timestamp or permalink, so they give null.\nconst readPost = async (box, here = \"\") => {\n  if (!role(box, \"profile_name\")) return null;\n  const s = stamp(box);\n  if (!s) return null;\n  // Facebook puts the permalink in the timestamp link only when the link gets the focus; the page itself\n  // may not have it, so send the event.\n  s.a.dispatchEvent(new FocusEvent(\"focusin\", { bubbles: true }));\n  const linked = await until(() => idIn(s.a.getAttribute(\"href\")), 1500);\n  const postId = linked || idIn(here);\n  if (!postId) return null;\n  const msg = role(box, \"story_message\");\n  const more = msg && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => !b.closest(\"a\") && !b.querySelector(\"a\") && norm(b.innerText).length > 0 && norm(b.innerText).length < 25).pop();\n  // \"See more\" only unfolds the text; it sends nothing to other people.\n  if (more) { more.click(); await until(() => !more.isConnected, 1500); }\n  let text = lines(msg?.innerText);\n  // An unfolded post ends with its own \"See less\" button.\n  const less = more && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => norm(b.innerText)).pop();\n  if (less && text.endsWith(norm(less.innerText))) text = text.slice(0, -norm(less.innerText).length).trim();\n  if (!text) text = lines([...box.querySelectorAll(\"div[dir='auto']\")].find((x) => !x.closest(\"a, [role='button'], [role='article'][aria-label], h2, h3, h4\") && norm(x.innerText))?.innerText);\n  const named = [...box.querySelectorAll(\"a[href]\")].filter((a) => !a.closest(\"[role='article'][aria-label]\") && norm(a.innerText));\n  const group = named.find((a) => !/^[?#]/.test(a.getAttribute(\"href\")) && /^\\/groups\\/[^/]+\\/?$/.test(path(a)));\n  const member = named.find((a) => /^\\/groups\\/[^/]+\\/user\\//.test(path(a)));\n  const heading = norm(role(box, \"profile_name\").innerText).split(\" · \")[0];\n  const url = new URL(linked ? s.a.getAttribute(\"href\") : here, location.href);\n  for (const k of [...url.searchParams.keys()]) if (/^__/.test(k)) url.searchParams.delete(k);\n  // The global search links a group post as the group's address with the post's id.\n  if (url.searchParams.has(\"multi_permalinks\")) { url.pathname = url.pathname.replace(/\\/$/, \"\") + \"/posts/\" + postId + \"/\"; url.search = \"\"; }\n  const inGroup = url.pathname.match(/^\\/groups\\/([^/]+)/);\n  return {\n    postId, url: url.href,\n    author: member ? norm(member.innerText) : group && norm(group.innerText) === heading ? \"\" : heading,\n    date: s.label.split(\", \").slice(0, -1).join(\", \") || s.label,\n    text,\n    groupId: inGroup ? inGroup[1] : \"\", groupName: group ? norm(group.innerText) : \"\",\n    reactions: count(box, \"like_button\"), comments: count(box, \"comment_button\"), shares: count(box, \"share_button\"),\n  };\n};\n// Read the feed from the top. Facebook empties posts that are off screen, so each one is brought into view first,\n// and more load when the end comes near.\nconst readFeed = async (limit, ms) => {\n  const end = Date.now() + ms, items = [], seen = new Set();\n  const feed = await until(() => { const f = document.querySelector(\"[role='feed']\"); return f && role(f, \"profile_name\") ? f : null; });\n  if (!feed) return { items, hasMore: false };\n  let i = 0;\n  while (items.length < limit && Date.now() < end) {\n    const box = feed.children[i];\n    if (!box) {\n      const n = feed.children.length;\n      window.scrollTo(0, document.documentElement.scrollHeight);\n      if (await until(() => feed.children.length > n, 6000)) continue;\n      return { items, hasMore: false };\n    }\n    box.scrollIntoView({ block: \"center\" });\n    await until(() => role(box, \"profile_name\"), 600);\n    const post = await readPost(box);\n    if (post && !seen.has(post.postId)) { seen.add(post.postId); items.push(post); }\n    i++;\n  }\n  return { items, hasMore: true };\n};\nif (!(await until(() => document.querySelector(\"[role='feed']\")))) throw new Error(\"this group shows no posts: it is private and the user has not joined it, or it does not exist\");\nreturn await readFeed(params.limit ?? 10, 45000);"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": [
+        {
+          "name": "reads a public group's newest posts",
+          "input": {
+            "groupId": "machinelearningcoban",
+            "limit": 8
+          },
+          "expect": [
+            {
+              "path": "items",
+              "minItems": 8,
+              "maxItems": 8
+            },
+            {
+              "path": "items[].postId",
+              "nonEmpty": true
+            },
+            {
+              "path": "items[].date",
+              "nonEmpty": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "read_post",
+      "description": "Read one post in full with its comments and replies, in the order Facebook shows them. Facebook may leave out comments it finds less relevant. Loading more comments and replies works with Facebook in English or Vietnamese.",
+      "effect": "read",
+      "idempotent": true,
+      "input": {
+        "type": "object",
+        "properties": {
+          "postId": {
+            "type": "string",
+            "description": "Post id from a search or list tool",
+            "pattern": "^(pfbid[0-9A-Za-z]+|\\d+)$"
+          },
+          "maxComments": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 30,
+            "description": "How many comments and replies to read"
+          }
+        },
+        "required": [
+          "postId"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "post": {
+            "type": "object",
+            "properties": {
+              "postId": {
+                "type": "string",
+                "description": "Pass it to read_post",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string"
+              },
+              "author": {
+                "type": "string",
+                "description": "Empty when Facebook does not name one"
+              },
+              "date": {
+                "type": "string",
+                "description": "As Facebook shows it, in the account's language (\"2 days ago\", \"November 17\")"
+              },
+              "text": {
+                "type": "string"
+              },
+              "groupId": {
+                "type": "string",
+                "description": "Empty when the post is not in a group"
+              },
+              "groupName": {
+                "type": "string"
+              },
+              "reactions": {
+                "type": "string",
+                "description": "As shown, e.g. \"42\" or \"1.2K\""
+              },
+              "comments": {
+                "type": "string"
+              },
+              "shares": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "postId",
+              "url",
+              "author",
+              "date",
+              "text",
+              "groupId",
+              "groupName",
+              "reactions",
+              "comments",
+              "shares"
+            ]
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "author": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Empty for a picture or sticker"
+                },
+                "isReply": {
+                  "type": "boolean",
+                  "description": "A reply to the comment before it that is not a reply"
+                }
+              },
+              "required": [
+                "author",
+                "date",
+                "text",
+                "isReply"
+              ]
+            }
+          }
+        },
+        "required": [
+          "post",
+          "comments"
+        ]
+      },
+      "strategies": [
+        {
+          "kind": "ui",
+          "steps": [
+            {
+              "open": "https://www.facebook.com/{{postId}}"
+            },
+            {
+              "extract": {
+                "js": "const sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst until = async (f, ms = 15000) => { const end = Date.now() + ms; let v; while (!(v = f()) && Date.now() < end) await sleep(250); return v; };\nconst norm = (s) => (s || \"\").replace(/\\s+/g, \" \").trim();\nconst lines = (s) => (s || \"\").split(\"\\n\").map(norm).filter(Boolean).join(\"\\n\");\nconst path = (a) => { try { return new URL(a.getAttribute(\"href\") || \"\", location.href).pathname; } catch { return \"\"; } };\nconst role = (box, name) => box.querySelector(\"[data-ad-rendering-role='\" + name + \"']\");\n// The timestamp is the one link whose label comes from another element (aria-labelledby).\nconst stamp = (box) => { for (const a of box.querySelectorAll(\"a[href]\")) { if (a.closest(\"[role='article'][aria-label]\")) continue; const l = a.matches(\"[aria-labelledby]\") ? a : a.querySelector(\"[aria-labelledby]\"); const t = l && document.getElementById(l.getAttribute(\"aria-labelledby\")); if (t) return { a, label: norm(t.textContent) }; } return null; };\nconst idIn = (href) => { const m = (href || \"\").match(/\\/(?:posts|permalink|videos|reel)\\/(?:[^/?]+\\/)?(pfbid[0-9A-Za-z]+|\\d+)|[?&](?:story_fbid|multi_permalinks|fbid|v)=(pfbid[0-9A-Za-z]+|\\d+)/); return m ? m[1] || m[2] : \"\"; };\nconst count = (box, name) => norm(role(box, name)?.closest(\"[role='button']\")?.innerText) || \"0\";\n// Read one post. Ads have no timestamp or permalink, so they give null.\nconst readPost = async (box, here = \"\") => {\n  if (!role(box, \"profile_name\")) return null;\n  const s = stamp(box);\n  if (!s) return null;\n  // Facebook puts the permalink in the timestamp link only when the link gets the focus; the page itself\n  // may not have it, so send the event.\n  s.a.dispatchEvent(new FocusEvent(\"focusin\", { bubbles: true }));\n  const linked = await until(() => idIn(s.a.getAttribute(\"href\")), 1500);\n  const postId = linked || idIn(here);\n  if (!postId) return null;\n  const msg = role(box, \"story_message\");\n  const more = msg && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => !b.closest(\"a\") && !b.querySelector(\"a\") && norm(b.innerText).length > 0 && norm(b.innerText).length < 25).pop();\n  // \"See more\" only unfolds the text; it sends nothing to other people.\n  if (more) { more.click(); await until(() => !more.isConnected, 1500); }\n  let text = lines(msg?.innerText);\n  // An unfolded post ends with its own \"See less\" button.\n  const less = more && [...msg.querySelectorAll(\"[role='button']\")].filter((b) => norm(b.innerText)).pop();\n  if (less && text.endsWith(norm(less.innerText))) text = text.slice(0, -norm(less.innerText).length).trim();\n  if (!text) text = lines([...box.querySelectorAll(\"div[dir='auto']\")].find((x) => !x.closest(\"a, [role='button'], [role='article'][aria-label], h2, h3, h4\") && norm(x.innerText))?.innerText);\n  const named = [...box.querySelectorAll(\"a[href]\")].filter((a) => !a.closest(\"[role='article'][aria-label]\") && norm(a.innerText));\n  const group = named.find((a) => !/^[?#]/.test(a.getAttribute(\"href\")) && /^\\/groups\\/[^/]+\\/?$/.test(path(a)));\n  const member = named.find((a) => /^\\/groups\\/[^/]+\\/user\\//.test(path(a)));\n  const heading = norm(role(box, \"profile_name\").innerText).split(\" · \")[0];\n  const url = new URL(linked ? s.a.getAttribute(\"href\") : here, location.href);\n  for (const k of [...url.searchParams.keys()]) if (/^__/.test(k)) url.searchParams.delete(k);\n  // The global search links a group post as the group's address with the post's id.\n  if (url.searchParams.has(\"multi_permalinks\")) { url.pathname = url.pathname.replace(/\\/$/, \"\") + \"/posts/\" + postId + \"/\"; url.search = \"\"; }\n  const inGroup = url.pathname.match(/^\\/groups\\/([^/]+)/);\n  return {\n    postId, url: url.href,\n    author: member ? norm(member.innerText) : group && norm(group.innerText) === heading ? \"\" : heading,\n    date: s.label.split(\", \").slice(0, -1).join(\", \") || s.label,\n    text,\n    groupId: inGroup ? inGroup[1] : \"\", groupName: group ? norm(group.innerText) : \"\",\n    reactions: count(box, \"like_button\"), comments: count(box, \"comment_button\"), shares: count(box, \"share_button\"),\n  };\n};\n// Read the feed from the top. Facebook empties posts that are off screen, so each one is brought into view first,\n// and more load when the end comes near.\nconst readFeed = async (limit, ms) => {\n  const end = Date.now() + ms, items = [], seen = new Set();\n  const feed = await until(() => { const f = document.querySelector(\"[role='feed']\"); return f && role(f, \"profile_name\") ? f : null; });\n  if (!feed) return { items, hasMore: false };\n  let i = 0;\n  while (items.length < limit && Date.now() < end) {\n    const box = feed.children[i];\n    if (!box) {\n      const n = feed.children.length;\n      window.scrollTo(0, document.documentElement.scrollHeight);\n      if (await until(() => feed.children.length > n, 6000)) continue;\n      return { items, hasMore: false };\n    }\n    box.scrollIntoView({ block: \"center\" });\n    await until(() => role(box, \"profile_name\"), 600);\n    const post = await readPost(box);\n    if (post && !seen.has(post.postId)) { seen.add(post.postId); items.push(post); }\n    i++;\n  }\n  return { items, hasMore: true };\n};\nconst maxComments = params.maxComments ?? 30;\nconst end = Date.now() + 45000;\nconst comments = (box) => [...box.querySelectorAll(\"[role='article'][aria-label]\")];\n// A post opened by its address can sit in a dialog above other content.\nconst find = () => { const names = [...document.querySelectorAll(\"[data-ad-rendering-role='profile_name']\")]; const n = names.find((x) => x.closest(\"[role='dialog']\")) || names[0]; let b = n; while (b && !(role(b, \"comment_button\") && stamp(b))) b = b.parentElement; return b; };\nconst box = await until(find);\nif (!box) throw new Error(\"the post is not available: it was deleted, or only members of its group can see it\");\nconst post = await readPost(box, location.href);\nif (!post) throw new Error(\"the post page does not show the post\");\nconst area = box.closest(\"[role='dialog'], [role='main']\") || box;\n// Buttons that load more comments or replies; they send nothing to other people.\nconst loader = (b) => /(xem|hiển thị).*(bình luận|phản hồi|câu trả lời)|(view|see|show).*(comment|repl)/i.test(norm(b.innerText)) && !b.closest(\"[data-mcpa-done]\");\nconst last = () => comments(area).pop();\nwhile (comments(area).length < maxComments && Date.now() < end) {\n  const n = comments(area).length;\n  const b = [...area.querySelectorAll(\"[role='button']\")].find(loader);\n  if (b) { b.setAttribute(\"data-mcpa-done\", \"\"); b.scrollIntoView({ block: \"center\" }); b.click(); } else last()?.scrollIntoView({ block: \"end\" });\n  if (!(await until(() => comments(area).length > n, b ? 3000 : 4000)) && !b) break;\n}\nconst items = [];\nfor (const c of comments(area).slice(0, maxComments)) {\n  const own = (e) => e.closest(\"[role='article']\") === c;\n  const more = [...c.querySelectorAll(\"div[dir='auto'] [role='button']\")].find((b) => own(b) && !b.closest(\"a\") && norm(b.innerText));\n  if (more) { more.click(); await until(() => !more.isConnected, 1000); }\n  const links = [...c.querySelectorAll(\"a[href]\")].filter(own);\n  const at = links.find((a) => /comment_id=/.test(a.getAttribute(\"href\")) && norm(a.innerText) && !/\\/user\\//.test(path(a)));\n  const text = [...c.querySelectorAll(\"div[dir='auto']\")].filter((d) => own(d) && !d.parentElement.closest(\"div[dir='auto']\")).map((d) => lines(d.innerText)).filter(Boolean).join(\"\\n\");\n  items.push({ author: norm(links.find((a) => norm(a.innerText))?.innerText), date: norm(at?.innerText), text, isReply: /reply_comment_id=/.test(at?.getAttribute(\"href\") || \"\") });\n}\nreturn { post, comments: items };"
+              }
+            }
+          ]
+        }
+      ],
+      "evals": []
+    },
     {
       "name": "list_my_posts",
       "description": "List the most recent posts on your profile timeline (yours, and posts others left on it) with their ids and text. Works with Facebook in English or Vietnamese.",

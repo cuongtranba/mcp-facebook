@@ -49,9 +49,25 @@ It runs only on the kind of machine you built it on. On macOS, choose **Always A
 
 | Tool | Effect | What it does |
 | --- | --- | --- |
+| `facebook_search_groups` | read | Search groups by name or topic: id, name, address, privacy, members and posts per day. |
+| `facebook_search_posts` | read | Search posts across Facebook (public posts, pages and groups), most relevant or newest first, optionally from one year. |
+| `facebook_search_group_posts` | read | Search the posts inside one group, optionally from one year. |
+| `facebook_list_group_posts` | read | The newest posts of one group. |
+| `facebook_read_post` | read | One post in full with its comments and replies. |
 | `facebook_list_my_posts` | read | The most recent posts on your profile timeline, with ids and text. |
 | `facebook_create_post` | write | A text post on your profile with the audience **Only me**. It refuses to post if Facebook does not show that audience. |
 | `facebook_delete_post` | destructive | Move one of your profile posts to Facebook's trash. |
+
+### Deep search
+
+One search call reads up to 50 posts with their full text, date, address and counts, and leaves out ads. To go deeper, ask your agent to:
+
+1. find groups with `facebook_search_groups`,
+2. search each one with `facebook_search_group_posts`, with several wordings and one `year` at a time,
+3. search the rest of Facebook with `facebook_search_posts`,
+4. open the promising posts with `facebook_read_post`, because the answer is often in the comments.
+
+Posts in private groups are visible only if you are a member. Facebook decides which results and comments it shows, so a search is never guaranteed to be complete.
 
 Login required (`login --from dia|chrome` reuses a browser you are signed in to). Facebook is the strictest of these sites: limits are 6 s between calls, 60 calls and 5 writes an hour, and any checkpoint stops every call until you clear it in a browser window.
 
